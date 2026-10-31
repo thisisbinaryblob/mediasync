@@ -2,7 +2,6 @@ package org.mediasync;
 
 import org.mediasync.Adb;
 import org.mediasync.Runner;
-import org.mediasync.Cache;
 
 import java.io.File;
 import java.io.PrintStream;
@@ -10,13 +9,12 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Set;
 import org.mediasync.engine.*;
 import java.util.Optional;
 
 public class Main
 {
-    public static final String VERSION = "v0.1.0";
+    public static final String VERSION = "v0.2.1";
 
     public record Options(
             String serial,
@@ -28,7 +26,8 @@ public class Main
             int ttlDays,
             boolean version,
             boolean about,
-            boolean help
+            boolean help,
+            boolean gui
     )
     {
         public static Options parse(String[] argus)
@@ -43,6 +42,7 @@ public class Main
             boolean version = false;
             boolean about = false;
             boolean help = false;
+            boolean gui = false;
             for (int i = 0; i < argus.length; i++)
             {
                 switch (argus[i])
@@ -61,6 +61,7 @@ public class Main
                     }
                     case "-R", "--noRecursive" -> noRecursive = true;
                     case "-V", "--verbose" -> verbose = true;
+                    case "-g", "--gui" -> gui = true;
                     case "-v", "--version" -> {
                         System.out.println("MediAsync " + VERSION);
                         version = true;
@@ -77,7 +78,7 @@ public class Main
                     default -> printHelpMessage();
                 };
             }
-            return new Options(serial, remoteRoot, Optional.ofNullable(customLocation), noRecursive, verbose, deleteAfterSync, ttlDays, version, about, help);
+            return new Options(serial, remoteRoot, Optional.ofNullable(customLocation), noRecursive, verbose, deleteAfterSync, ttlDays, version, about, help, gui);
         }
 
         private static void printHelpMessage()
@@ -91,6 +92,7 @@ public class Main
             System.out.println("\t--verbose/-V\t\t|Say the program to print out the debug logs.");
             System.out.println("\t--ttlDays/-t\t\t|Specify the ttl in days which on end will be clearing the cache directory.");
             System.out.println("\t--deleteAfterSync/-d\t|Delete after sync.");
+            System.out.println("\t--gui/-g\t\t|Open the iPod-style graphical interface.");
             System.out.println("\t--version/-v\t\t|Show version.");
             System.out.println("\t--help/-h\t\t|Show this message.");
             System.out.println("\t--about/-a\t\t|Show message about mediasync.");
@@ -118,7 +120,7 @@ public class Main
                 System.out.println("An cause with getting your location: Traceback: " + e.getCause());
             }
             Finder f = new Finder();
-            System.out.println("Adb located at: " + f.findAdb().toString());
+            System.out.println("Adb located at: " + f.findAdb().orElse("idk dude"));
             return;
         }
     }
@@ -128,6 +130,13 @@ public class Main
         System.setOut(new PrintStream(System.out, true, StandardCharsets.UTF_8));
         Options opt = Options.parse(args);
         if (opt.version() || opt.about() || opt.help()) return;
+
+        if (opt.gui())
+        {
+            org.mediasync.ui.IPodLauncher.launch(opt);
+            return;
+        }
+
         var adbParser = new Adb();
         var runner = new Runner();
         var find = new Finder();
@@ -140,15 +149,15 @@ public class Main
         }
         try
         {
-            var lister = new FileLister(runner, device.serial());
-            var puller = new Puller(runner, device.serial());
-            var classifier = new Media(Path.of(find.findPictures().orElse("Pictures")),
-                    Path.of(find.findMusic().orElse("Music")),
-                    Path.of(find.findVideos().orElse("Videos")),
-                    Path.of("Other"));
-            var cache = new Cache(device);
+            var engine = new ANGin(runner, find, adbParser);
 
-        } catch (IOException ignored) {}
+            Sync.SyncResult sr = engine.run(opt);
+
+            System.out.println(sr.summary());
+
+        } catch (IOException e) {
+            System.err.println("Sync failed: " + e.getMessage());
+        }
         System.out.println("Device data struct: " + device.toString());
     }
 }

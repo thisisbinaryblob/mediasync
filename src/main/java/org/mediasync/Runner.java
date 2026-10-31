@@ -20,6 +20,11 @@ public class Runner
 
     public RunResult adb(String... args)
     {
+        return adb(30, args);
+    }
+
+    public RunResult adb(long timeoutSeconds, String... args)
+    {
         try
         {
             var f = new Finder();
@@ -43,7 +48,7 @@ public class Runner
                 return new RunResult(e.getMessage(), -1);
             }
 
-            if (!proc.waitFor(30, TimeUnit.SECONDS))
+            if (!proc.waitFor(timeoutSeconds, TimeUnit.SECONDS))
             {
                 proc.destroyForcibly();
                 return new RunResult("timeout", -2);

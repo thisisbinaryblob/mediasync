@@ -24,6 +24,10 @@ test {
     useJUnitPlatform()
 }
 
-tasks.named('run') {
-    jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+tasks.register('runGui', JavaExec) {
+    group = 'application'
+    description = 'Runs the iPod Classic style graphical interface.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'org.mediasync.ui.IPodLauncher'
+    jvmArgs '-Dfile.encoding=UTF-8'
 }

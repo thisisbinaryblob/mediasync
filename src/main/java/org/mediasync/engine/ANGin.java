@@ -19,7 +19,15 @@ public class ANGin {
 
     public Sync.SyncResult run(Main.Options opt) throws IOException
     {
-        String adb = fin.findAdb().orElseThrow(() -> new IOException("adb not found"));
+        return run(opt, opt.verbose()
+                ? (path, cur, total) -> System.out.printf("[%d/%d] %s%n", cur, total, path)
+                : null);
+    }
+
+    public Sync.SyncResult run(Main.Options opt, Sync.ProgressListener progress) throws IOException
+    {
+        if (fin.findAdb().isEmpty())
+            throw new IOException("adb not found, install platform-tools");
 
         String serial = opt.serial();
         if (serial == null || serial.isEmpty())
@@ -28,6 +36,7 @@ public class ANGin {
         Adb.Device dev = adbx.collect();
 
         Cache cac = new Cache(dev);
+        try { cac.purgeOlderThan(opt.ttlDays()); } catch (IOException ignored) {}
 
         FileLister lister = new FileLister(run, serial);
 
@@ -38,12 +47,8 @@ public class ANGin {
                 Path.of(fin.findVideos().orElse("Videos")),
                 Path.of("Other"));
 
-        Runner run = new Runner();
-
         Sync sync = new Sync(lister, pull, media, cac, opt.remoteRoot(), opt, run);
 
-        return sync.sync(opt.verbose()
-            ? (path, cur, total) -> System.out.printf("[%d/%d] %s%n", cur, total, path)
-            : null);
+        return sync.sync(progress);
     }
 }

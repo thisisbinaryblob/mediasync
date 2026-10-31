@@ -68,9 +68,16 @@ public class Adb
                 .filter(parts -> parts.length >= 6)
                 .findFirst()
                 .map(parts -> {
-                    long totalKb = Long.parseLong(parts[1]);  // 1K-blocks
-                    long availKb = Long.parseLong(parts[3]);  // Available
-                    return new long[]{ totalKb / 1024, availKb / 1024 }; // MB
+                    try
+                    {
+                        long totalKb = Long.parseLong(parts[1]);  // 1K-blocks
+                        long availKb = Long.parseLong(parts[3]);  // Available
+                        return new long[]{ totalKb / 1024, availKb / 1024 }; // MB
+                    }
+                    catch (NumberFormatException e)
+                    {
+                        return new long[]{-1, -1};
+                    }
                 })
                 .orElse(new long[]{-1, -1});
     }
@@ -105,11 +112,13 @@ public class Adb
         long[] storage = getAndParseStorage();
         long ramTotal = getAndParseRam();
         Optional<String> serial = getFirstDeviceSerial();
+        String serialNumber = serial.orElseGet(() -> props.getOrDefault("ro.serialno", ""));
+        if (serialNumber == null) serialNumber = "";
 
         return new Device(
                 props.getOrDefault("ro.product.model", "unknown"),
                 props.getOrDefault("ro.product.manufacturer", "unknown"),
-                props.getOrDefault("ro.serialno", serial.toString()),
+                serialNumber,
                 props.getOrDefault("ro.build.version.release", "unknown"),
                 parseIntSafe(props.get("ro.build.version.sdk"), -1),
                 storage[0], storage[1],

@@ -23,9 +23,9 @@ public class Puller {
     {
         Files.createDirectories(localPath.getParent());
 
-        Runner.RunResult rr = run.adb("-s", serial, "pull", remotePath, localPath.toString());
-        System.out.println("find exitc=" + rr.exitc());
-        System.out.println("find raw output:\n" + rr.output());
+        Runner.RunResult rr = run.adb(600, "-s", serial, "pull", remotePath, localPath.toString());
+	//        System.out.println("find exitc=" + rr.exitc());
+        //System.out.println("find raw output:\n" + rr.output());
         if (rr.exitc() != 0) return false;
 
         if (!Files.isRegularFile(localPath)) return false;
