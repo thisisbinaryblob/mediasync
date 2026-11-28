@@ -7,6 +7,7 @@ import java.util.Set;
 
 public class Media
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("Media");
     public enum Kind { PICTURES, MUSIC, VIDEO, OTHER }
 
     private static final Set<String> IMAGE_EXTENSIONS = Set.of(
@@ -56,13 +57,20 @@ public class Media
             if (!Files.exists(path)) return Kind.OTHER;
 
             String mime = Files.probeContentType(path);
-            if (mime == null) return Kind.OTHER;
+            if (mime == null)
+            {
+                LOG.debug("probeContentType returned null for %s", path);
+                return Kind.OTHER;
+            }
 
             if (mime.startsWith("image/")) return Kind.PICTURES;
             if (mime.startsWith("audio/")) return Kind.MUSIC;
             if (mime.startsWith("video/")) return Kind.VIDEO;
         }
-        catch (IOException | RuntimeException ignored) {}
+        catch (IOException | RuntimeException e)
+        {
+            LOG.warning("Content-type probe failed for " + filename + "; classifying as OTHER", e);
+        }
 
         return Kind.OTHER;
     }

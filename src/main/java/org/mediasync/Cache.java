@@ -12,6 +12,7 @@ import org.mediasync.Adb;
 
 public class Cache
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("Cache");
     private static final String APP_DIR = ".mediasync";
     private final Path root;
     private final Path perDeviceDirectory;
@@ -24,18 +25,26 @@ public class Cache
         this.perDeviceDirectory = root.resolve(hash);
         this.asyncdFile = perDeviceDirectory.resolve("asyncd.txt");
         Files.createDirectories(perDeviceDirectory);
+        LOG.debug("Cache dir %s (device hash %s)", perDeviceDirectory, hash);
     }
 
     public Set<String> loadAsyncd() throws IOException
     {
-        if (!Files.exists(asyncdFile)) return new HashSet<>();
-        return new HashSet<>(Files.readAllLines(asyncdFile, StandardCharsets.UTF_8));
+        if (!Files.exists(asyncdFile))
+        {
+            LOG.debug("No sync index yet at %s; starting empty", asyncdFile);
+            return new HashSet<>();
+        }
+        Set<String> loaded = new HashSet<>(Files.readAllLines(asyncdFile, StandardCharsets.UTF_8));
+        LOG.info("Loaded %d already-synced entries from %s", loaded.size(), asyncdFile);
+        return loaded;
     }
 
     public void saveAsyncd(Set<String> asyncd) throws IOException
     {
         Path tmp = asyncdFile.resolveSibling(asyncdFile.getFileName() + ".tmp");
         Files.write(tmp, asyncd, StandardCharsets.UTF_8);
+        LOG.info("Saving sync index: %d entries -> %s", asyncd.size(), asyncdFile);
 
         try {
             Files.move(tmp, asyncdFile, 
@@ -43,20 +52,24 @@ public class Cache
                 StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException e)
         {
+            LOG.warning("Atomic move not supported, falling back to plain move", e);
             Files.move(tmp, asyncdFile, StandardCopyOption.REPLACE_EXISTING);
         } catch (AccessDeniedException e) 
         {
             // реран для залупы под названием "Шиндовс"
+            LOG.warning("Access denied moving sync index, retrying...", e);
             for (int i = 0; i < 5; i++)
             {
                 try { Thread.sleep(100); } catch (InterruptedException in) 
-                { Thread.currentThread().interrupt(); break; }
+                { Thread.currentThread().interrupt(); LOG.warning("Interrupted while retrying sync index move"); break; }
                 try 
                 {
                     Files.move(tmp, asyncdFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    LOG.warning("Sync index move succeeded on retry %d", i + 1);
                     return;
-                } catch (AccessDeniedException ignored) {}
+                } catch (AccessDeniedException retryFail) { LOG.warning("Retry " + (i + 1) + " failed", retryFail); }
             }
+            LOG.error("Could not move sync index into place after retries", e);
             throw e;    
         }
     }
@@ -71,7 +84,8 @@ public class Cache
      */
     public void purgeOlderThan(int days) throws IOException
     {
-        if (days <= 0) return;
+        if (days <= 0) { LOG.debug("purgeOlderThan(%d): nothing to do", days); return; }
+        LOG.debug("Purging cache entries older than %d days", days);
 
         Instant cutoff = Instant.now().minus(days, ChronoUnit.DAYS);
         try (Stream<Path> files = Files.list(perDeviceDirectory))
@@ -80,11 +94,11 @@ public class Cache
                     .filter(path -> !"asyncd.txt".equals(path.getFileName().toString()))
                     .filter(path -> {
                         try { return Files.getLastModifiedTime(path).toInstant().isBefore(cutoff); }
-                        catch (IOException e) { return false; }
+                        catch (IOException e) { LOG.warning("Could not read mtime of " + path, e); return false; }
                     })
                     .forEach(path -> {
-                        try { Files.deleteIfExists(path); }
-                        catch (IOException ignored) {}
+                        try { Files.deleteIfExists(path); LOG.debug("Purged stale cache file %s", path); }
+                        catch (IOException e) { LOG.warning("Could not delete stale cache file " + path, e); }
                     });
         }
     }

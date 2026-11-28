@@ -17,6 +17,8 @@ import java.util.stream.Stream;
  */
 public final class MediaLibrary
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("MediaLibrary");
+
     public record Entries(List<Path> music, List<Path> photos, List<Path> videos)
     {
         public static Entries empty()
@@ -37,15 +39,23 @@ public final class MediaLibrary
         Path pictures = Path.of(finder.findPictures().orElse("Pictures"));
         Path videos = Path.of(finder.findVideos().orElse("Videos"));
 
-        return new Entries(
+        LOG.debug("Scanning music=%s pictures=%s videos=%s", music, pictures, videos);
+        Entries entries = new Entries(
                 scanDir(music, Media.Kind.MUSIC),
                 scanDir(pictures, Media.Kind.PICTURES),
                 scanDir(videos, Media.Kind.VIDEO));
+        LOG.info("Scan complete: %d music, %d photos, %d videos",
+                entries.music().size(), entries.photos().size(), entries.videos().size());
+        return entries;
     }
 
     private static List<Path> scanDir(Path root, Media.Kind wanted)
     {
-        if (root == null || !Files.isDirectory(root)) return List.of();
+        if (root == null || !Files.isDirectory(root))
+        {
+            LOG.debug("Skipping %s for %s: not a directory", root, wanted);
+            return List.of();
+        }
 
         List<Path> found = new ArrayList<>();
         try (Stream<Path> stream = Files.walk(root, 8))
@@ -56,8 +66,9 @@ public final class MediaLibrary
                     .limit(MAX_PER_KIND)
                     .forEach(found::add);
         }
-        catch (IOException | RuntimeException ignored)
+        catch (IOException | RuntimeException e)
         {
+            LOG.error("Failed scanning " + root, e);
             return List.of();
         }
 

@@ -1,4 +1,7 @@
-# MediAsync
+<p align="center">
+  <img src="assets/MediAsync.svg" width="50%;" alt="rusm logo">
+</p>
+<h1 align="center">MediAsync</h1>
 
 MediAsync copies photos, music and videos from an Android phone to your
 computer using `adb`. It ships with two front ends:
@@ -12,6 +15,7 @@ computer using `adb`. It ships with two front ends:
 * Java 21
 * Android platform-tools (`adb`) available in `PATH`, or installed through
   `ANDROID_HOME` / `ANDROID_SDK_ROOT`
+* GraalVM.
 
 ## Run the graphical interface
 
@@ -70,6 +74,16 @@ Common options:
 ./gradlew test
 ```
 
+## Build into native image
+Install GraalVM 21, then run: 
+```bash 
+./gradlew buildNative
+```
+
 ## License
 
-GNU GPL v3. See [LICENSE](LICENSE).
+Licensed under __GNU GPL v3__. See [LICENSE](LICENSE).
+
+externals: 
+ - _ADB_ under __Apache 2.0__.
+ - _Adwaita Icon Theme_ under __LGPL v3 or CC-BY-SA v3__.

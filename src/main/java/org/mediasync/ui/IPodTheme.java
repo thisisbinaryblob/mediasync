@@ -3,6 +3,9 @@ package org.mediasync.ui;
 import java.awt.Color;
 import java.awt.Font;
 
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+
 /** All visual constants for the iPod Classic (5th generation) look. */
 public final class IPodTheme
 {
@@ -57,8 +60,26 @@ public final class IPodTheme
     public static final Color WHEEL_LABEL = new Color(0x777777);
     public static final Color WHEEL_EDGE = new Color(0xb0b0b0);
 
+    // Fonts are immutable, so we hand out shared instances instead of building a
+    // new one per call. ScreenPainter alternates between ~20 sizes/styles every
+    // frame, so a single-entry cache thrashed; key the cache by (style, size).
+    private static final ConcurrentMap<FontKey, Font> FONT_CACHE = new ConcurrentHashMap<>();
+
+    private record FontKey(int style, float size) {}
+
     public static Font font(int style, float size)
     {
-        return new Font("SansSerif", style, 10).deriveFont(size);
+        FontKey key = new FontKey(style, size);
+        Font cached = FONT_CACHE.get(key);
+        if (cached != null) return cached;
+
+        Font font = new Font("SansSerif", style, 10).deriveFont(size);
+        // The set of fonts used is small and fixed; a hard cap is only a guard.
+        if (FONT_CACHE.size() < 512)
+        {
+            Font raced = FONT_CACHE.putIfAbsent(key, font);
+            if (raced != null) return raced;
+        }
+        return font;
     }
 }

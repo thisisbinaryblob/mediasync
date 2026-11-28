@@ -2,6 +2,7 @@ package org.mediasync.ui;
 
 import org.mediasync.Main;
 import org.mediasync.engine.Sync;
+import org.mediasync.ui.SvgImages;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -17,18 +18,27 @@ import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
+import java.nio.Buffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import javax.imageio.ImageIO;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Paints the 320x240 iPod screen for every screen of the application. */
 public final class ScreenPainter
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("ScreenPainter");
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
+    private static BufferedImage logo = null;
+    private static boolean logoLoaded = false;
 
     private ScreenPainter() {}
 
@@ -283,7 +293,71 @@ public final class ScreenPainter
         g.fillRoundRect(x - 1, thumbY, 3, thumbHeight, 2, 2);
     }
 
-    private enum EmptyIcon { MUSIC, VIDEO, PHOTO, SYNC }
+    private enum EmptyIcon {
+        MUSIC("/icons/music-note-symbolic.svg"),
+        VIDEO("/icons/clapper-symbolic.svg"),
+        PHOTO("/icons/image-missing-symbolic.svg"),
+        SYNC("/icons/emote-sad-symbolic.svg"),
+        SADPC("/icons/computer-fail-symbolic.svg");
+
+        private final String resourcePath;
+
+        EmptyIcon(String resourcePath)
+        { this.resourcePath = resourcePath; }
+    }
+
+    private record IconCacheKey(EmptyIcon ei, int size, int argb) {}
+
+    private static final java.util.Map<IconCacheKey, BufferedImage> ICON_CACHE = new ConcurrentHashMap<>();
+
+    private static void drawEmptyIconCentered(Graphics2D g2d, EmptyIcon ie, int cx, int cy, int size, Color c)
+    {
+        BufferedImage img = getTintedIcon(ie, size, c);
+        if (img == null) return;
+        int dx = cx - img.getWidth() / 2;
+        int dy = cy - img.getHeight() / 2;
+        g2d.drawImage(img, dx, dy, null);
+    }
+
+    private static BufferedImage getTintedIcon(EmptyIcon ei, int size, Color c)
+    {
+        int clampedSize = Math.max(1,size);
+        int argb = c.getRGB();
+        IconCacheKey ick = new IconCacheKey(ei, clampedSize, argb);
+
+        BufferedImage bic = ICON_CACHE.get(ick);
+        if (bic != null) return bic;
+
+        BufferedImage raw = SvgImages.readResource(
+                ScreenPainter.class,
+                ei.resourcePath,
+                clampedSize,
+                clampedSize
+        );
+
+        if (raw == null) return null;
+        BufferedImage ti = tintIcon(raw, c);
+        ICON_CACHE.put(ick, ti);
+        return ti;
+    }
+
+    private static BufferedImage tintIcon(BufferedImage src, Color color)
+    {
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2d = out.createGraphics();
+        try
+        {
+            g2d.drawImage(src, 0, 0, null);
+            g2d.setComposite(java.awt.AlphaComposite.SrcIn);
+            g2d.setColor(color);
+            g2d.fillRect(0, 0, out.getWidth(), out.getHeight());
+        }
+        finally
+        {
+            g2d.dispose();
+        }
+        return out;
+    }
 
     private static void paintEmpty(Graphics2D g, EmptyIcon icon, String title, String subtitle)
     {
@@ -293,15 +367,7 @@ public final class ScreenPainter
         g.setColor(new Color(0xe1e1e1));
         g.fill(new Ellipse2D.Double(centerX - 30, centerY - 38, 60, 60));
 
-        g.setColor(new Color(0xaaaaaa));
-        switch (icon)
-        {
-            case MUSIC -> drawMusicNote(g, centerX, centerY - 8);
-            case VIDEO -> drawFilmIcon(g, centerX - 18, centerY - 20, 36, 26);
-            case PHOTO -> drawPhotoIcon(g, centerX - 18, centerY - 19, 36, 28);
-            case SYNC -> drawSyncGlyph(g, centerX - 6, centerY - 14);
-        }
-
+        drawEmptyIconCentered(g,icon,centerX,centerY - 8, 28, new Color(0xaaaaaa));
         g.setFont(IPodTheme.font(Font.BOLD, 14));
         g.setColor(new Color(0x555555));
         int titleWidth = g.getFontMetrics().stringWidth(title);
@@ -311,44 +377,6 @@ public final class ScreenPainter
         g.setColor(new Color(0x8a8a8a));
         int subtitleWidth = g.getFontMetrics().stringWidth(subtitle);
         g.drawString(subtitle, centerX - subtitleWidth / 2, 167);
-    }
-
-    private static void drawMusicNote(Graphics2D g, int centerX, int centerY)
-    {
-        g.setStroke(new BasicStroke(3f));
-        g.drawLine(centerX + 4, centerY - 18, centerX + 4, centerY + 6);
-        g.drawLine(centerX + 4, centerY - 18, centerX + 15, centerY - 21);
-
-        g.fill(new Ellipse2D.Double(centerX - 5, centerY + 2, 12, 8));
-        g.fill(new Ellipse2D.Double(centerX + 4, centerY - 6, 10, 7));
-    }
-
-    private static void drawFilmIcon(Graphics2D g, int x, int y, int width, int height)
-    {
-        g.setStroke(new BasicStroke(2f));
-        g.draw(new RoundRectangle2D.Double(x, y, width, height, 4, 4));
-        for (int i = 1; i < 4; i++)
-        {
-            int sx = x + width * i / 4;
-            g.drawLine(sx, y + 2, sx, y + height - 2);
-        }
-        g.fillRect(x + width / 2 - 4, y + height / 2 - 5, 8, 10);
-    }
-
-    private static void drawPhotoIcon(Graphics2D g, int x, int y, int width, int height)
-    {
-        g.setStroke(new BasicStroke(2f));
-        g.draw(new RoundRectangle2D.Double(x, y, width, height, 4, 4));
-        g.fill(new Ellipse2D.Double(x + 5, y + 5, 7, 7));
-
-        Path2D mountain = new Path2D.Double();
-        mountain.moveTo(x + 3, y + height - 4);
-        mountain.lineTo(x + width * 0.38, y + height * 0.42);
-        mountain.lineTo(x + width * 0.62, y + height - 4);
-        mountain.lineTo(x + width * 0.72, y + height * 0.62);
-        mountain.lineTo(x + width - 3, y + height - 4);
-        mountain.closePath();
-        g.fill(mountain);
     }
 
     // ---------------------------------------------------------------- photos
@@ -545,7 +573,7 @@ public final class ScreenPainter
             g.setColor(new Color(0xe3e3e3));
             g.fillRoundRect(artX + 3, artY + 3, artSize - 6, artSize - 6, 3, 3);
             g.setColor(new Color(0x9c9c9c));
-            drawMusicNote(g, artX + artSize / 2, artY + artSize / 2 - 2);
+            drawEmptyIconCentered(g, EmptyIcon.MUSIC, artX + artSize / 2,artY + artSize / 2 - 2, 32, new Color(0x9c9c9c));
         }
 
         g.setStroke(new BasicStroke(1f));
@@ -729,7 +757,8 @@ public final class ScreenPainter
 
     private static void paintSyncError(Graphics2D g, IPodFrame app)
     {
-        drawCross(g, IPodTheme.SCREEN_WIDTH / 2, 76, 13);
+        drawEmptyIconCentered(g, EmptyIcon.SADPC, IPodTheme.SCREEN_WIDTH / 2, 76, 28, IPodTheme.RED);
+//        drawCross(g, IPodTheme.SCREEN_WIDTH / 2, 76, 13);
 
         g.setFont(IPodTheme.font(Font.BOLD, 15));
         g.setColor(IPodTheme.RED);
@@ -857,7 +886,7 @@ public final class ScreenPainter
         g.drawRoundRect(46, 62, 228, 84, 6, 6);
 
         g.setColor(new Color(0x9b9b9b));
-        drawFilmIcon(g, IPodTheme.SCREEN_WIDTH / 2 - 20, 84, 40, 30);
+        drawEmptyIconCentered(g, EmptyIcon.VIDEO, IPodTheme.SCREEN_WIDTH / 2, 99, 34, new Color(0x9b9b9b));
 
         g.setFont(IPodTheme.font(Font.BOLD, 10.5f));
         g.setColor(IPodTheme.TEXT);
@@ -876,31 +905,68 @@ public final class ScreenPainter
         centered(g, "Open with system player", 224);
     }
 
+    // Called during painting; cache so we don't stat the file every frame.
+    private static final java.util.concurrent.ConcurrentMap<Path, String> SIZE_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private static String fileSize(Path path)
     {
+        String cached = SIZE_CACHE.get(path);
+        if (cached != null) return cached;
         try
         {
             long bytes = Files.size(path);
+            String label;
             if (bytes >= 1024L * 1024L)
-                return String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0));
-            if (bytes >= 1024L) return String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0);
-            return bytes + " B";
+                label = String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0));
+            else if (bytes >= 1024L) label = String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0);
+            else label = bytes + " B";
+            SIZE_CACHE.put(path, label);
+            return label;
         }
-        catch (Exception ignored)
+        catch (Exception e)
         {
+            LOG.warning("Could not read size of " + path, e);
+            SIZE_CACHE.put(path, "Unknown");
             return "Unknown";
         }
     }
 
     private static void paintAbout(Graphics2D g, IPodFrame app)
     {
-        Point2D center = new Point2D.Double(IPodTheme.SCREEN_WIDTH / 2.0, 78);
-        g.setPaint(new RadialGradientPaint(center, 28,
-                new float[]{0f, 1f},
-                new Color[]{new Color(0x8fc2f5), new Color(0x2d5b9e)}));
-        g.fill(new Ellipse2D.Double(center.getX() - 23, center.getY() - 23, 46, 46));
-        g.setColor(new Color(255, 255, 255, 220));
-        drawPlayGlyph(g, (int) center.getX() - 6, (int) center.getY() - 9, 13, 18, Color.WHITE);
+        if (!logoLoaded)
+        {
+            logoLoaded = true;
+            try (InputStream in = ScreenPainter.class.getResourceAsStream("/images/MediAsync.png"))
+            {
+                if (in != null) logo = ImageIO.read(in);
+                if (in == null) LOG.warning("Logo resource /images/MediAsync.png not found");
+            }
+            catch (IOException e) { LOG.warning("Could not load logo image", e); }
+        }
+
+        if (logo != null)
+        {        
+            int maxWidth = 140;
+            float ratio = logo.getHeight() / (float) logo.getWidth();
+            int drawWidth = maxWidth;
+            int drawHeight = Math.round(drawWidth * ratio);
+
+            int logoX = (IPodTheme.SCREEN_WIDTH - drawWidth) / 2;
+            int logoY = 78 - drawHeight / 2;
+
+            g.drawImage(logo, logoX, logoY, drawWidth, drawHeight, null);
+        }
+        else
+        {
+            Point2D center = new Point2D.Double(IPodTheme.SCREEN_WIDTH / 2.0, 78);
+            g.setPaint(new RadialGradientPaint(center, 28,
+                    new float[]{0f, 1f},
+                    new Color[]{new Color(0x8fc2f5), new Color(0x2d5b9e)}));
+            g.fill(new Ellipse2D.Double(center.getX() - 23, center.getY() - 23, 46, 46));
+            g.setColor(new Color(255, 255, 255, 220));
+            drawPlayGlyph(g, (int) center.getX() - 6, (int) center.getY() - 9, 13, 18, Color.WHITE);
+        }
 
         g.setFont(IPodTheme.font(Font.BOLD, 18));
         g.setColor(IPodTheme.TEXT);
@@ -952,8 +1018,10 @@ public final class ScreenPainter
         g.setColor(IPodTheme.TEXT);
         String value = app.editValue();
         FontMetrics metrics = g.getFontMetrics();
-        while (metrics.stringWidth(value) > width - 28 && value.length() > 1)
-            value = value.substring(1);
+        int start = 0;
+        while (start < value.length() - 1 && metrics.stringWidth(value.substring(start)) > width - 28)
+            start++;
+        if (start > 0) value = value.substring(start);
 
         int textX = x + 12;
         int textY = y + 50;
@@ -1008,13 +1076,23 @@ public final class ScreenPainter
     private static String elide(Graphics2D g, String text, int maxWidth)
     {
         if (text == null) return "";
-        if (g.getFontMetrics().stringWidth(text) <= maxWidth) return text;
+
+        // Fetch metrics once; rendered width is (in practice) monotonic in the
+        // number of kept characters, so binary search beats the old O(n^2)
+        // linear scan that re-measured on every single iteration.
+        FontMetrics metrics = g.getFontMetrics();
+        if (metrics.stringWidth(text) <= maxWidth) return text;
 
         String ellipsis = "\u2026";
-        int end = text.length();
-        while (end > 0 && g.getFontMetrics().stringWidth(text.substring(0, end) + ellipsis) > maxWidth)
-            end--;
-        return text.substring(0, end) + ellipsis;
+        int lo = 0;
+        int hi = text.length();
+        while (lo < hi)
+        {
+            int mid = (lo + hi + 1) >>> 1;
+            if (metrics.stringWidth(text.substring(0, mid) + ellipsis) <= maxWidth) lo = mid;
+            else hi = mid - 1;
+        }
+        return text.substring(0, lo) + ellipsis;
     }
 
     private static int drawWrapped(Graphics2D g, String text, int x, int y,

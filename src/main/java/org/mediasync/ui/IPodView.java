@@ -16,6 +16,7 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 
 /**
  * Draws the physical iPod: white body, inset screen and the click wheel.
@@ -23,6 +24,8 @@ import java.awt.geom.RoundRectangle2D;
  */
 public final class IPodView extends JPanel
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("IPodView");
+
     public enum WheelZone { MENU, PREV, NEXT, PLAY, CENTER }
 
     private static final double BODY_WIDTH = 388;
@@ -39,6 +42,26 @@ public final class IPodView extends JPanel
     private static final double WHEEL_INNER = 62;
 
     private static final double DRAG_STEP = 0.20;
+
+    // Paints are immutable; share instances instead of rebuilding per frame.
+    private static final java.awt.Paint BODY_PAINT =
+            new GradientPaint(0f, 0f, IPodTheme.BODY_TOP, 0f, (float) BODY_HEIGHT, IPodTheme.BODY_BOTTOM);
+    private static final java.awt.Paint WHEEL_PAINT =
+            new RadialGradientPaint(
+                    new Point2D.Double(WHEEL_CX - 45, WHEEL_CY - 60),
+                    (float) (WHEEL_RADIUS * 1.75),
+                    new float[]{0f, 0.55f, 1f},
+                    new Color[]{
+                            IPodTheme.WHEEL_HIGHLIGHT,
+                            new Color(0xe9e9e9),
+                            IPodTheme.WHEEL_SHADOW
+                    });
+    private static final java.awt.Paint CENTER_PAINT =
+            new RadialGradientPaint(
+                    new Point2D.Double(WHEEL_CX - 18, WHEEL_CY - 24),
+                    (float) (WHEEL_INNER * 2.2),
+                    new float[]{0f, 1f},
+                    new Color[]{new Color(0xfcfcfc), new Color(0xd2d2d2)});
 
     private final IPodFrame app;
 
@@ -104,14 +127,19 @@ public final class IPodView extends JPanel
                     RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
-            paintBackground(g);
-
             double[] geometry = geometry();
+            int width = getWidth();
+            int height = getHeight();
+            if (width > 0 && height > 0)
+            {
+                // Static chrome (background + shadow + body) is rendered once per
+                // component size and re-blitted; only screen + wheel are dynamic.
+                g.drawImage(chromeImage(width, height, geometry), 0, 0, null);
+            }
+
             g.translate(geometry[1], geometry[2]);
             g.scale(geometry[0], geometry[0]);
 
-            paintShadow(g);
-            paintBody(g);
             paintScreen(g);
             paintWheel(g);
         }
@@ -138,6 +166,44 @@ public final class IPodView extends JPanel
         g.fillRect(0, 0, width, height);
     }
 
+    // Cached static layer; built with the exact same drawing code and hints as
+    // before, then re-blitted 1:1 so output is unchanged.
+    private volatile BufferedImage chromeCache;
+    private int chromeWidth;
+    private int chromeHeight;
+
+    private BufferedImage chromeImage(int width, int height, double[] geometry)
+    {
+        BufferedImage cached = chromeCache;
+        if (cached != null && chromeWidth == width && chromeHeight == height) return cached;
+
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D cg = image.createGraphics();
+        try
+        {
+            cg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            cg.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            cg.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+
+            paintBackground(cg);
+
+            cg.translate(geometry[1], geometry[2]);
+            cg.scale(geometry[0], geometry[0]);
+
+            paintShadow(cg);
+            paintBody(cg);
+        }
+        finally
+        {
+            cg.dispose();
+        }
+
+        chromeCache = image;
+        chromeWidth = width;
+        chromeHeight = height;
+        return image;
+    }
+
     private void paintShadow(Graphics2D g)
     {
         for (int i = 14; i >= 1; i--)
@@ -155,7 +221,7 @@ public final class IPodView extends JPanel
         RoundRectangle2D body = new RoundRectangle2D.Double(
                 0, 0, BODY_WIDTH, BODY_HEIGHT, 36, 36);
 
-        g.setPaint(new GradientPaint(0f, 0f, IPodTheme.BODY_TOP, 0f, (float) BODY_HEIGHT, IPodTheme.BODY_BOTTOM));
+        g.setPaint(BODY_PAINT);
         g.fill(body);
 
         g.setStroke(new BasicStroke(1.5f));
@@ -212,18 +278,7 @@ public final class IPodView extends JPanel
                 cx - WHEEL_RADIUS + 1, cy - WHEEL_RADIUS + 4,
                 WHEEL_RADIUS * 2, WHEEL_RADIUS * 2));
 
-        Point2D highlightCenter = new Point2D.Double(cx - 45, cy - 60);
-        RadialGradientPaint wheelPaint = new RadialGradientPaint(
-                highlightCenter,
-                (float) (WHEEL_RADIUS * 1.75),
-                new float[]{0f, 0.55f, 1f},
-                new Color[]{
-                        IPodTheme.WHEEL_HIGHLIGHT,
-                        new Color(0xe9e9e9),
-                        IPodTheme.WHEEL_SHADOW
-                });
-
-        g.setPaint(wheelPaint);
+        g.setPaint(WHEEL_PAINT);
         g.fill(new Ellipse2D.Double(
                 cx - WHEEL_RADIUS, cy - WHEEL_RADIUS,
                 WHEEL_RADIUS * 2, WHEEL_RADIUS * 2));
@@ -243,14 +298,7 @@ public final class IPodView extends JPanel
         paintPressedFeedback(g, cx, cy);
         paintWheelLabels(g, cx, cy);
 
-        Point2D centerLight = new Point2D.Double(cx - 18, cy - 24);
-        RadialGradientPaint centerPaint = new RadialGradientPaint(
-                centerLight,
-                (float) (WHEEL_INNER * 2.2),
-                new float[]{0f, 1f},
-                new Color[]{new Color(0xfcfcfc), new Color(0xd2d2d2)});
-
-        g.setPaint(centerPaint);
+        g.setPaint(CENTER_PAINT);
         g.fill(new Ellipse2D.Double(
                 cx - WHEEL_INNER, cy - WHEEL_INNER,
                 WHEEL_INNER * 2, WHEEL_INNER * 2));
@@ -359,6 +407,7 @@ public final class IPodView extends JPanel
     private void handlePress(Point point)
     {
         requestFocusInWindow();
+        //LOG.debug("mousePressed at %s", point);
 
         double[] geometry = geometry();
         double x = (point.x - geometry[1]) / geometry[0];
@@ -391,6 +440,16 @@ public final class IPodView extends JPanel
         }
 
         repaint();
+    }
+
+    public void repaintScreen()
+    {
+        double[] geo = geometry();
+        int x = (int) Math.floor(geo[1] + SCREEN_X * geo[0]) - 2;
+        int y = (int) Math.floor(geo[2] + SCREEN_Y * geo[0]) - 2;
+        int w = (int) Math.ceil(SCREEN_WIDTH * geo[0]) + 4;
+        int h = (int) Math.ceil(SCREEN_HEIGHT * geo[0]) + 4;
+        repaint(x, y, w, h);
     }
 
     private void handleDrag(Point point)
@@ -440,6 +499,8 @@ public final class IPodView extends JPanel
 
     private void handleRelease(Point point)
     {
+        LOG.debug("mouseReleased at %s (screenDown=%s centerDown=%s wheelDown=%s rotated=%s pressedZone=%s)",
+                point, screenDown, centerDown, wheelDown, rotated, pressedZone);
         if (screenDown)
         {
             screenDown = false;

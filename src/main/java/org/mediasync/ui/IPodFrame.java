@@ -41,6 +41,8 @@ import java.util.function.Function;
  */
 public final class IPodFrame extends JFrame
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("IPodFrame");
+
     public enum Screen
     {
         MAIN, MUSIC, PHOTOS, PHOTO_VIEW, VIDEOS, VIDEO_DETAIL,
@@ -67,11 +69,15 @@ public final class IPodFrame extends JFrame
     private final MediaSettings settings;
     private final AudioPlayer player = new AudioPlayer();
     private final ImageCache images = new ImageCache();
+    private final Finder finder = new Finder();
     private final IPodView view;
     private final Deque<Screen> history = new ArrayDeque<>();
     private final Map<Screen, Integer> selections = new EnumMap<>(Screen.class);
 
     private Screen screen = Screen.MAIN;
+
+    private List<Row> rowsCache = List.of();
+    private Screen rowsCacheScreen = null;
 
     private List<Path> music = List.of();
     private List<Path> photos = List.of();
@@ -111,10 +117,12 @@ public final class IPodFrame extends JFrame
     private String toastText;
     private long toastUntil;
     private long tick;
+    private int lastClockMinute = -1;
 
     public IPodFrame(Main.Options options)
     {
-        super("MediAsync - iPod Classic");
+        super("MediAsync - Gui");
+        LOG.info("IPodFrame constructing");
         this.settings = MediaSettings.from(options);
 
         setDefaultCloseOperation(EXIT_ON_CLOSE);
@@ -140,15 +148,30 @@ public final class IPodFrame extends JFrame
             }
         });
 
-        Timer refresh = new Timer(500, e -> {
+        Timer refresh = new Timer(500, e ->
+        {
             tick++;
-            if (toastText != null && System.currentTimeMillis() > toastUntil) toastText = null;
-            view.repaint();
+            // Only repaint when something on screen can actually have changed:
+            // text editing caret, sync spinner, playback progress or the clock.
+            boolean repaint = editing || syncing || player.isPlaying();
+            if (toastText != null && System.currentTimeMillis() > toastUntil)
+            {
+                toastText = null;
+                repaint = true;
+            }
+            int minute = (int) (System.currentTimeMillis() / 60000L);
+            if (minute != lastClockMinute)
+            {
+                lastClockMinute = minute;
+                repaint = true;
+            }
+            if (repaint) view.repaintScreen();
         });
         refresh.start();
 
         refreshLibrary();
         refreshDevice();
+        LOG.info("IPodFrame constructed");
     }
 
     // ---------------------------------------------------------------- drawing state
@@ -173,6 +196,16 @@ public final class IPodFrame extends JFrame
     }
 
     public List<Row> rows()
+    {
+        if (screen != rowsCacheScreen)
+        {
+            rowsCacheScreen = screen;
+            rowsCache = computeRows();
+        }
+        return rowsCache;
+    }
+
+    private List<Row> computeRows()
     {
         return switch (screen)
         {
@@ -256,6 +289,7 @@ public final class IPodFrame extends JFrame
     public void go(Screen next)
     {
         if (next == screen) return;
+        LOG.debug("go %s -> %s", screen, next);
         history.push(screen);
         screen = next;
         ensureSelection();
@@ -272,6 +306,7 @@ public final class IPodFrame extends JFrame
         }
 
         screen = history.isEmpty() ? Screen.MAIN : history.pop();
+        LOG.debug("back -> %s", screen);
         ensureSelection();
         view.repaint();
     }
@@ -325,6 +360,7 @@ public final class IPodFrame extends JFrame
     public void wheelButton(IPodView.WheelZone zone)
     {
         if (zone == null) return;
+        LOG.debug("wheelButton %s on %s", zone, screen);
 
         if (editing)
         {
@@ -355,6 +391,7 @@ public final class IPodFrame extends JFrame
             return;
         }
 
+        LOG.debug("activate on %s (index=%d)", screen, selectedIndex());
         switch (screen)
         {
             case MAIN -> activateMain(selectedIndex());
@@ -442,6 +479,7 @@ public final class IPodFrame extends JFrame
         rows.add(new Row("Delete after sync", onOff(settings.deleteAfterSync()), false, true));
         rows.add(new Row("Cache TTL", settings.ttlDays() + " days", true, true));
         rows.add(new Row("Device serial", settings.serial().isBlank() ? "Auto" : settings.serial(), true, true));
+        rows.add(new Row(""))
         rows.add(Row.action("Reset settings"));
         return rows;
     }
@@ -600,6 +638,7 @@ public final class IPodFrame extends JFrame
 
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
         {
+            LOG.info("Chose custom destination %s", chooser.getSelectedFile());
             settings.customLocation(chooser.getSelectedFile().toPath());
             showToast("Destination: " + settings.customLocation());
             ensureSelection();
@@ -612,6 +651,7 @@ public final class IPodFrame extends JFrame
 
     public void togglePlayback()
     {
+        LOG.debug("togglePlayback; hasTrack=%s playing=%s", player.hasTrack(), player.isPlaying());
         if (!player.hasTrack())
         {
             if (music.isEmpty())
@@ -624,7 +664,7 @@ public final class IPodFrame extends JFrame
         }
 
         player.toggle();
-        if (player.error() != null) showToast(player.error());
+        if (player.error() != null) { LOG.error("Playback error: %s", player.error()); showToast(player.error()); }
         view.repaint();
     }
 
@@ -658,6 +698,7 @@ public final class IPodFrame extends JFrame
         if (index < 0 || index >= music.size()) return;
 
         Path path = music.get(index);
+        LOG.info("Playing track %s", path);
         player.play(path);
 
         trackTitle = displayName(path);
@@ -665,7 +706,7 @@ public final class IPodFrame extends JFrame
         trackAlbum = parentName(path);
         artworkPath = findArtwork(path);
 
-        if (player.error() != null) showToast(player.error());
+        if (player.error() != null) { LOG.error("Playback error: %s", player.error()); showToast(player.error()); }
         go(Screen.NOW_PLAYING);
     }
 
@@ -693,6 +734,7 @@ public final class IPodFrame extends JFrame
             if (!java.awt.Desktop.isDesktopSupported()
                     || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN))
             {
+                LOG.warning("Desktop open not supported here");
                 showToast("Opening files is not supported here");
                 return;
             }
@@ -700,6 +742,7 @@ public final class IPodFrame extends JFrame
         }
         catch (IOException | RuntimeException e)
         {
+            LOG.error("Could not open externally: " + path, e);
             showToast("Could not open: " + e.getMessage());
         }
     }
@@ -746,8 +789,14 @@ public final class IPodFrame extends JFrame
 
     private void startSync()
     {
-        if (syncing) return;
+        if (syncing)
+        {
+            LOG.warning("startSync called while already syncing; ignoring");
+            return;
+        }
 
+        LOG.info("Starting sync from GUI");
+        rowsCacheScreen = null; // sync status is part of the main list rows
         syncing = true;
         syncResult = null;
         syncError = null;
@@ -763,9 +812,19 @@ public final class IPodFrame extends JFrame
             @Override
             protected Sync.SyncResult doInBackground() throws Exception
             {
-                ANGin engine = new ANGin(new Runner(), new Finder(), new Adb());
-                return engine.run(settings.toOptions(),
-                        (path, current, total) -> publish(new SyncProgress(path, current, total)));
+                try
+                {
+                    ANGin engine = new ANGin(new Runner(), new Finder(), new Adb());
+                    Sync.SyncResult r = engine.run(settings.toOptions(),
+                            (path, current, total) -> publish(new SyncProgress(path, current, total)));
+                    LOG.info("Sync worker finished: %s", r.summary());
+                    return r;
+                }
+                catch (Throwable t)
+                {
+                    LOG.error("Sync worker failed", t);
+                    throw t;
+                }
             }
 
             @Override
@@ -787,17 +846,20 @@ public final class IPodFrame extends JFrame
                 {
                     syncResult = get();
                     syncPhase = "Complete";
+                    LOG.info("Sync complete: %s", syncResult == null ? "null" : syncResult.summary());
                     showToast("Sync complete");
                 }
                 catch (InterruptedException e)
                 {
                     Thread.currentThread().interrupt();
+                    LOG.warning("Sync interrupted", e);
                     syncError = "Sync interrupted";
                     syncPhase = "Failed";
                 }
                 catch (ExecutionException e)
                 {
                     syncError = rootMessage(e);
+                    LOG.error("Sync failed: " + syncError, e);
                     syncPhase = "Failed";
                 }
                 finally
@@ -847,6 +909,7 @@ public final class IPodFrame extends JFrame
                     music = entries.music();
                     photos = entries.photos();
                     videos = entries.videos();
+                    LOG.info("Library scan: %d music, %d photos, %d videos", music.size(), photos.size(), videos.size());
 
                     if (photos.isEmpty()) photoIndex = 0;
                     else photoIndex = clamp(photoIndex, 0, photos.size() - 1);
@@ -860,11 +923,13 @@ public final class IPodFrame extends JFrame
                 catch (InterruptedException e)
                 {
                     Thread.currentThread().interrupt();
+                    LOG.warning("Library scan interrupted", e);
                 }
-                catch (ExecutionException ignored) {}
+                catch (ExecutionException e) { LOG.error("Library scan failed", e); }
                 finally
                 {
                     libraryLoading = false;
+                    rowsCacheScreen = null; // library contents changed
                     view.repaint();
                     if (libraryReloadQueued)
                     {
@@ -889,19 +954,27 @@ public final class IPodFrame extends JFrame
             @Override
             protected DeviceSnapshot doInBackground()
             {
-                Finder finder = new Finder();
                 String adb = finder.findAdb().orElse(null);
-                if (adb == null) return new DeviceSnapshot(null, null, "adb not found");
+                if (adb == null)
+                {
+                    LOG.error("adb not found for device refresh");
+                    return new DeviceSnapshot(null, null, "adb not found");
+                }
 
                 try
                 {
                     Adb.Device collected = new Adb().collect();
                     if (collected.serial().isBlank() || collected.storageTotal() <= 0)
+                    {
+                        LOG.warning("No device connected");
                         return new DeviceSnapshot(null, adb, "No device connected");
+                    }
+                    LOG.info("Device refreshed: %s", collected);
                     return new DeviceSnapshot(collected, adb, null);
                 }
                 catch (RuntimeException e)
                 {
+                    LOG.error("Device collect failed", e);
                     return new DeviceSnapshot(null, adb, e.getMessage());
                 }
             }
@@ -919,11 +992,13 @@ public final class IPodFrame extends JFrame
                 catch (InterruptedException e)
                 {
                     Thread.currentThread().interrupt();
+                    LOG.warning("Device lookup interrupted", e);
                     deviceError = "Device lookup interrupted";
                 }
                 catch (ExecutionException e)
                 {
                     deviceError = rootMessage(e);
+                    LOG.error("Device lookup failed: " + deviceError, e);
                 }
                 finally
                 {
@@ -950,6 +1025,7 @@ public final class IPodFrame extends JFrame
     private void beginEdit(String title, String initial, boolean digitsOnly, int maxLength,
                            Function<String, Boolean> commit)
     {
+        LOG.debug("beginEdit title=%s initial=%s digitsOnly=%s maxLength=%d", title, initial, digitsOnly, maxLength);
         editing = true;
         editTitle = title;
         editValue = initial == null ? "" : initial;
@@ -964,6 +1040,7 @@ public final class IPodFrame extends JFrame
         if (!editing) return;
 
         boolean accepted = editCommit != null && Boolean.TRUE.equals(editCommit.apply(editValue));
+        LOG.debug("commitEdit value=%s accepted=%s", editValue, accepted);
         if (accepted)
         {
             editing = false;
@@ -1047,6 +1124,7 @@ public final class IPodFrame extends JFrame
 
     public void showToast(String message)
     {
+        LOG.info("Toast: %s", message);
         toastText = message;
         toastUntil = System.currentTimeMillis() + 3500;
         view.repaint();

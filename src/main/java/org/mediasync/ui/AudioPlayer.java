@@ -12,6 +12,8 @@ import java.nio.file.Path;
  */
 public final class AudioPlayer
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("AudioPlayer");
+
     private Clip clip;
     private Path track;
     private String error;
@@ -30,11 +32,13 @@ public final class AudioPlayer
             next.open(in);
             next.start();
             clip = next;
+            LOG.info("Playing %s (length=%dms)", path, next.getMicrosecondLength() / 1000L);
             return true;
         }
         catch (Exception e)
         {
             error = "Java Sound cannot preview this file (WAV/AIFF work best).";
+            LOG.error("Could not preview audio file " + path, e);
             return false;
         }
     }
@@ -60,8 +64,8 @@ public final class AudioPlayer
     {
         if (clip != null)
         {
-            try { clip.stop(); } catch (RuntimeException ignored) {}
-            try { clip.close(); } catch (RuntimeException ignored) {}
+            try { clip.stop(); } catch (RuntimeException e) { LOG.warning("clip.stop failed", e); }
+            try { clip.close(); } catch (RuntimeException e) { LOG.warning("clip.close failed", e); }
             clip = null;
         }
     }
@@ -79,14 +83,14 @@ public final class AudioPlayer
     {
         if (clip == null) return 0;
         try { return clip.getMicrosecondPosition() / 1000L; }
-        catch (RuntimeException ignored) { return 0; }
+        catch (RuntimeException e) { LOG.warning("positionMillis failed", e); return 0; }
     }
 
     public long lengthMillis()
     {
         if (clip == null) return 0;
         try { return clip.getMicrosecondLength() / 1000L; }
-        catch (RuntimeException ignored) { return 0; }
+        catch (RuntimeException e) { LOG.warning("lengthMillis failed", e); return 0; }
     }
 
     public boolean canSeek()

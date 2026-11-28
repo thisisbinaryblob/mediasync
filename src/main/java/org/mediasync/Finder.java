@@ -8,12 +8,13 @@ import java.util.Optional;
 
 public class Finder
 {
-    private String cachedAdb;
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("Finder");
+    private volatile String cachedAdb;
     private String cachedPictures;
     private String cachedVideos;
     private String cachedMusic;
 
-    public Optional<String> findAdb()
+    public synchronized Optional<String> findAdb()
     {
         if (cachedAdb != null) return Optional.of(cachedAdb);
         String os = System.getProperty("os.name").toLowerCase();
@@ -24,10 +25,12 @@ public class Finder
                 File candidate = new File(dir, exe);
                 if (candidate.isFile() && candidate.canExecute()) {
                     cachedAdb = candidate.getAbsolutePath();
+                    LOG.info("Found adb on PATH: %s", cachedAdb);
                     return Optional.of(cachedAdb);
                 }
             }
         }
+        LOG.debug("adb not on PATH, checking Android SDK locations");
 
         String sdkPath = System.getenv("ANDROID_HOME");
         if (sdkPath == null)
@@ -36,6 +39,7 @@ public class Finder
         if (sdkPath != null) {
             Optional<String> adb = checkAdbInSdk(sdkPath);
             if (adb.isPresent()) return adb;
+            LOG.debug("adb not in SDK at %s", sdkPath);
         }
 
         String userHome = System.getProperty("user.home");
@@ -51,6 +55,7 @@ public class Finder
         if (defaultSdkPath != null)
             return checkAdbInSdk(defaultSdkPath);
 
+        LOG.error("adb not found anywhere; install Android platform-tools or set ANDROID_HOME");
         return Optional.empty();
     }
 
@@ -65,6 +70,7 @@ public class Finder
         if (adbFile.isFile() && adbFile.canExecute())
         {
             cachedAdb = adbFile.getAbsolutePath();
+            LOG.info("Found adb in SDK: %s", cachedAdb);
             return Optional.of(cachedAdb);
         }
         return Optional.empty();
@@ -97,12 +103,20 @@ public class Finder
     private Optional<String> findStandardDir(String[] possibleNames)
     {
         String userHome = System.getProperty("user.home");
-        if (userHome == null || userHome.isEmpty()) return Optional.empty();
+        if (userHome == null || userHome.isEmpty())
+        {
+            LOG.warning("user.home is not set; cannot locate %s", java.util.Arrays.toString(possibleNames));
+            return Optional.empty();
+        }
 
         File baseDir = new File(userHome);
         for (String name : possibleNames) {
             File candidate = new File(baseDir, name);
-            if (candidate.isDirectory()) return Optional.of(candidate.getAbsolutePath());
+            if (candidate.isDirectory())
+            {
+                LOG.debug("Found directory %s", candidate.getAbsolutePath());
+                return Optional.of(candidate.getAbsolutePath());
+            }
         }
 
         String os = System.getProperty("os.name").toLowerCase();

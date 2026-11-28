@@ -5,11 +5,13 @@ import org.mediasync.Runner;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class Adb
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("Adb");
     Runner adbRunner = new Runner();
     private static final Pattern PROP = Pattern.compile("^\\[(.+?)]: \\[(.*)]$");
     private static final Pattern MEM_TOTAL = Pattern.compile("^MemTotal:\\s+(\\d+)\\s+kB$");
@@ -29,8 +31,16 @@ public class Adb
 
     public Optional<String> getFirstDeviceSerial()
     {
-        Runner.RunResult rr = adbRunner.adb("devices");
-        if (rr.exitc() != 0) return Optional.empty();
+        return parseSerial(adbRunner.adb("devices"));
+    }
+
+    private static Optional<String> parseSerial(Runner.RunResult rr)
+    {
+        if (rr.exitc() != 0)
+        {
+            LOG.warning("`adb devices` failed (exit=%d), cannot list devices", rr.exitc());
+            return Optional.empty();
+        }
 
         return rr.output().lines()
                 .skip(1)
@@ -42,10 +52,72 @@ public class Adb
                 .findFirst();
     }
 
+    /*public record TcpConfig(boolean enabled, String host, int port)
+{
+    public String endpoint()
+    {
+        if (host == null || host.isBlank()) return "";
+        int effectivePort = (port > 0 && port <= 65535) ? port : 5555;
+        return host.strip() + ":" + effectivePort;
+    }
+}
+
+public boolean applyTcpConfig(TcpConfig cfg)
+{
+    if (cfg == null) return false;
+    String endpoint = cfg.endpoint();
+    if (endpoint.isEmpty())
+    {
+        return !cfg.enabled();
+    }
+
+    if (!cfg.enabled())
+    {
+        Runner.RunResult rr = adbRunner.adb("disconnect", endpoint);
+        LOG.info("ADB TCP disconnected %s (exit=%d)", endpoint, rr.exitc());
+        return rr.exitc() == 0;
+    }
+
+    Runner.RunResult rr = adbRunner.adb(10, "connect", endpoint);
+    String out = rr.output() == null ? "" : rr.output().strip();
+    boolean ok = rr.exitc() == 0
+            && (out.contains("connected to " + endpoint) || out.contains("already connected to " + endpoint));
+    if (ok)
+    {
+        LOG.info("ADB TCP connected to %s", endpoint);
+    }
+    else
+    {
+        LOG.warning("ADB TCP connect failed for %s (exit=%d): %s", endpoint, rr.exitc(), out);
+    }
+    return ok;
+}
+
+public Runner.RunResult runOnTarget(String serialOrEndpoint, String... args)
+{
+    if (serialOrEndpoint == null || serialOrEndpoint.isBlank())
+    {
+        return adbRunner.adb(args);
+    }
+    String[] fullArgs = new String[args.length + 2];
+    fullArgs[0] = "-s";
+    fullArgs[1] = serialOrEndpoint.strip();
+    System.arraycopy(args, 0, fullArgs, 2, args.length);
+    return adbRunner.adb(fullArgs);
+}*/
+
     public Map<String,String> getAndParseProps()
     {
-        Runner.RunResult rr = adbRunner.adb("shell", "getprop");
-        if (rr.exitc() != 0) return Map.of();
+        return parseProps(adbRunner.adb("shell", "getprop"));
+    }
+
+    private static Map<String,String> parseProps(Runner.RunResult rr)
+    {
+        if (rr.exitc() != 0)
+        {
+            LOG.error("`adb shell getprop` failed (exit=%d); device properties unavailable", rr.exitc());
+            return Map.of();
+        }
 
         Map<String, String> props = new HashMap<>();
         rr.output().lines()
@@ -58,8 +130,16 @@ public class Adb
 
     public long[] getAndParseStorage()
     {
-        Runner.RunResult rr = adbRunner.adb("shell", "df", "/sdcard");
-        if (rr.exitc() != 0) return new long[]{-1, -1};
+        return parseStorage(adbRunner.adb("shell", "df", "/sdcard"));
+    }
+
+    private static long[] parseStorage(Runner.RunResult rr)
+    {
+        if (rr.exitc() != 0)
+        {
+            LOG.error("`adb shell df /sdcard` failed (exit=%d); storage unknown", rr.exitc());
+            return new long[]{-1, -1};
+        }
 
         return rr.output().lines()
                 .map(String::strip)
@@ -76,16 +156,25 @@ public class Adb
                     }
                     catch (NumberFormatException e)
                     {
+                        LOG.warning("Could not parse df output numbers: " + java.util.Arrays.toString(parts), e);
                         return new long[]{-1, -1};
                     }
                 })
-                .orElse(new long[]{-1, -1});
+                .orElseGet(() -> { LOG.warning("No usable `df` line found; storage unknown"); return new long[]{-1, -1}; });
     }
 
     public long getAndParseRam()
     {
-        Runner.RunResult rr = adbRunner.adb("shell", "cat", "/proc/meminfo");
-        if (rr.exitc() != 0) return -1;
+        return parseRam(adbRunner.adb("shell", "cat", "/proc/meminfo"));
+    }
+
+    private static long parseRam(Runner.RunResult rr)
+    {
+        if (rr.exitc() != 0)
+        {
+            LOG.error("`adb shell cat /proc/meminfo` failed (exit=%d); RAM unknown", rr.exitc());
+            return -1;
+        }
 
         return rr.output().lines()
                 .map(String::strip)
@@ -93,7 +182,7 @@ public class Adb
                 .filter(Matcher::matches)
                 .findFirst()
                 .map(m -> Long.parseLong(m.group(1)) / 1024)  // kB -> MB
-                .orElse(-1L);
+                .orElseGet(() -> { LOG.warning("MemTotal not found in /proc/meminfo; RAM unknown"); return -1L; });
     }
 
     private static int parseIntSafe(String s, int def)
@@ -102,20 +191,33 @@ public class Adb
         try {
             return Integer.parseInt(s.strip());
         } catch (NumberFormatException e) {
+            LOG.warning("Could not parse int '" + s + "', using default " + def, e);
             return def;
         }
     }
 
     public Device collect()
     {
-        Map<String, String> props = getAndParseProps();
-        long[] storage = getAndParseStorage();
-        long ramTotal = getAndParseRam();
-        Optional<String> serial = getFirstDeviceSerial();
-        String serialNumber = serial.orElseGet(() -> props.getOrDefault("ro.serialno", ""));
+        // Four independent adb invocations, run concurrently on Loom virtual threads.
+        CompletableFuture<Runner.RunResult> propsF = adbRunner.adbAsync("shell", "getprop");
+        CompletableFuture<Runner.RunResult> storageF = adbRunner.adbAsync("shell", "df", "/sdcard");
+        CompletableFuture<Runner.RunResult> ramF = adbRunner.adbAsync("shell", "cat", "/proc/meminfo");
+        CompletableFuture<Runner.RunResult> serialF = adbRunner.adbAsync("devices");
+
+        CompletableFuture.allOf(propsF, storageF, ramF, serialF).join();
+
+        Map<String, String> props = parseProps(propsF.join());
+        long[] storage = parseStorage(storageF.join());
+        long ramTotal = parseRam(ramF.join());
+        Optional<String> serial = parseSerial(serialF.join());
+        String serialNumber = serial.orElseGet(() -> {
+            String fallback = props.getOrDefault("ro.serialno", "");
+            LOG.warning("No serial from `adb devices`, falling back to ro.serialno='%s'", fallback);
+            return fallback;
+        });
         if (serialNumber == null) serialNumber = "";
 
-        return new Device(
+        Device device = new Device(
                 props.getOrDefault("ro.product.model", "unknown"),
                 props.getOrDefault("ro.product.manufacturer", "unknown"),
                 serialNumber,
@@ -124,5 +226,7 @@ public class Adb
                 storage[0], storage[1],
                 ramTotal
         );
+        LOG.info("Collected device: %s", device);
+        return device;
     }
 }

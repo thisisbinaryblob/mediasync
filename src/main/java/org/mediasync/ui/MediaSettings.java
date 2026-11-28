@@ -12,6 +12,8 @@ import java.util.Optional;
  */
 public final class MediaSettings
 {
+    private static final org.mediasync.Log.Logger LOG = org.mediasync.Log.get("MediaSettings");
+
     private String serial;
     private String remoteRoot;
     private Path customLocation;
@@ -19,10 +21,13 @@ public final class MediaSettings
     private boolean verbose;
     private boolean deleteAfterSync;
     private int ttlDays;
+    private boolean adbTcpEnabled;
+    private String adbTcpHost;
+    private int adbTcpPort;
 
     private MediaSettings(String serial, String remoteRoot, Path customLocation,
                           boolean noRecursive, boolean verbose,
-                          boolean deleteAfterSync, int ttlDays)
+                          boolean deleteAfterSync, int ttlDays, boolean adbTcpEnabled, String adbTcpHost, int adbTcpPort)
     {
         this.serial = serial;
         this.remoteRoot = remoteRoot;
@@ -31,6 +36,9 @@ public final class MediaSettings
         this.verbose = verbose;
         this.deleteAfterSync = deleteAfterSync;
         this.ttlDays = ttlDays;
+        this.adbTcpEnabled = adbTcpEnabled;
+        this.adbTcpHost = adbTcpHost;
+        this.adbTcpPort = adbTcpPort;
     }
 
     public static MediaSettings from(Main.Options options)
@@ -42,7 +50,8 @@ public final class MediaSettings
                 options.noRecursive(),
                 options.verbose(),
                 options.deleteAfterSync(),
-                options.ttlDays());
+                options.ttlDays(),
+                options.);
     }
 
     public static MediaSettings defaults()
@@ -69,26 +78,35 @@ public final class MediaSettings
     public String remoteRoot() { return remoteRoot; }
     public void remoteRoot(String value)
     {
-        if (value == null || value.isBlank()) return;
+        if (value == null || value.isBlank())
+        {
+            LOG.warning("Ignoring blank remoteRoot");
+            return;
+        }
         String cleaned = value.strip().replace('\\', '/');
         if (!cleaned.startsWith("/")) cleaned = "/" + cleaned;
+        LOG.debug("remoteRoot=%s", cleaned);
         remoteRoot = cleaned;
     }
 
     public Path customLocation() { return customLocation; }
-    public void customLocation(Path value) { customLocation = value; }
+    public void customLocation(Path value) { customLocation = value; LOG.debug("customLocation=%s", value); }
 
     public boolean noRecursive() { return noRecursive; }
-    public void noRecursive(boolean value) { noRecursive = value; }
+    public void noRecursive(boolean value) { noRecursive = value; LOG.debug("noRecursive=%s", value); }
 
     public boolean verbose() { return verbose; }
     public void verbose(boolean value) { verbose = value; }
 
     public boolean deleteAfterSync() { return deleteAfterSync; }
-    public void deleteAfterSync(boolean value) { deleteAfterSync = value; }
+    public void deleteAfterSync(boolean value) { deleteAfterSync = value; LOG.debug("deleteAfterSync=%s", value); }
 
     public int ttlDays() { return ttlDays; }
-    public void ttlDays(int value) { if (value > 0) ttlDays = value; }
+    public void ttlDays(int value)
+    {
+        if (value > 0) { ttlDays = value; LOG.debug("ttlDays=%d", value); }
+        else LOG.warning("Ignoring non-positive ttlDays=%d", value);
+    }
 
     public String destinationLabel()
     {
@@ -97,6 +115,7 @@ public final class MediaSettings
 
     public void reset()
     {
+        LOG.info("Resetting settings to defaults");
         serial = "";
         remoteRoot = "/sdcard/DCIM";
         customLocation = null;
