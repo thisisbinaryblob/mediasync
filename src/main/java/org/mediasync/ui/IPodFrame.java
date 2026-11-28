@@ -479,7 +479,9 @@ public final class IPodFrame extends JFrame
         rows.add(new Row("Delete after sync", onOff(settings.deleteAfterSync()), false, true));
         rows.add(new Row("Cache TTL", settings.ttlDays() + " days", true, true));
         rows.add(new Row("Device serial", settings.serial().isBlank() ? "Auto" : settings.serial(), true, true));
-        rows.add(new Row(""))
+        rows.add(new Row("Enable Sync by TCP", onOff(settings.adbTcpEnabled()), false, true));
+        rows.add(new Row("TCP Host", settings.adbTcpHost(), true, true));
+        rows.add(new Row("TCP Port", String.valueOf(settings.adbTcpPort()), true, true));
         rows.add(Row.action("Reset settings"));
         return rows;
     }
@@ -589,6 +591,38 @@ public final class IPodFrame extends JFrame
                 settings.serial(value);
                 showToast(value.isBlank() ? "Serial set to auto" : "Serial updated");
                 return true;
+            });
+
+            case "Enable Sync by TCP" -> {
+                settings.adbTcpEnabled(!settings.adbTcpEnabled());
+                view.repaint();
+            }
+
+            case "TCP Host" -> beginEdit("TCP Host", settings.adbTcpHost(), false, 45, value -> {
+                if (value.isEmpty() || value == null || value.isBlank()) { showToast("host cannot be empty or blank.");  return false; }
+                settings.adbTcpHost(value);
+                showToast("TCP Host updated");
+                return true;
+            });
+
+            case "TCP Port" -> beginEdit("TCP Port", String.valueOf(settings.adbTcpPort()), true, 6, value -> {
+                try
+                {
+                    int port = Integer.parseInt(value.strip());
+                    if (port < 1 || port > 65535)
+                    {
+                        showToast("Use a number between 1 and 65535");
+                        return false;
+                    }
+                    settings.adbTcpPort(port);
+                    showToast("TCP Port updated");
+                    return true;
+                }
+                catch (NumberFormatException e)
+                {
+                    showToast("That's not a number");
+                    return false;
+                }
             });
             case "Reset settings" -> {
                 settings.reset();

@@ -25,6 +25,9 @@ public class Main
             boolean verbose,
             boolean deleteAfterSync,
             int ttlDays,
+            boolean adbTcpEnabled,
+            String adbTcpHost,
+            int adbTcpPort,
             boolean version,
             boolean about,
             boolean help,
@@ -117,12 +120,12 @@ public class Main
             }
             Log.get("Main.Options").debug("Parsed options: serial=%s remoteRoot=%s customLocation=%s noRecursive=%s verbose=%s deleteAfterSync=%s ttlDays=%d gui=%s",
                     serial, remoteRoot, customLocation, noRecursive, verbose, deleteAfterSync, ttlDays, gui);
-            return new Options(serial, remoteRoot, Optional.ofNullable(customLocation), noRecursive, verbose, deleteAfterSync, ttlDays, version, about, help, gui);
+            return new Options(serial, remoteRoot, Optional.ofNullable(customLocation), noRecursive, verbose, deleteAfterSync, ttlDays, adbEnableTcp, adbTcpHost, adbTcpPort, version, about, help, gui);
         }
 
         private static void printHelpMessage()
         {
-            Log.get("Main.Options").debug("Printing help message");
+            //Log.get("Main.Options").debug("Printing help message");
             System.setOut(new PrintStream(System.out, true, StandardCharsets.UTF_8));
             System.out.println("\nMediAsync help");
             System.out.println("\t--serial/-s\t\t|Specify a serial that program will be forced to use.");
@@ -131,6 +134,9 @@ public class Main
             System.out.println("\t--noRecursive/-R\t|Say the program to scan your phone only in one parent folder.");
             System.out.println("\t--verbose/-V\t\t|Say the program to print out the debug logs.");
             System.out.println("\t--ttlDays/-t\t\t|Specify the ttl in days which on end will be clearing the cache directory.");
+            System.out.println("\t--tcp/-T\t\t|Allow using an TCP connection to sync files.");
+            System.out.println("\t--tcpHost/-Th\t\t|Specify TCP connection host.");
+            System.out.println("\t--tcpPort/-Tp\t\t|Specify TCP connection port.");
             System.out.println("\t--deleteAfterSync/-d\t|Delete after sync.");
             System.out.println("\t--gui/-g\t\t|Open the iPod-style graphical interface.");
             System.out.println("\t--version/-v\t\t|Show version.");
@@ -141,11 +147,11 @@ public class Main
 
         private static void printAbout()
         {
-            Log.get("Main.Options").debug("Printing about message");
+            //Log.get("Main.Options").debug("Printing about message");
             System.setOut(new PrintStream(System.out, true, StandardCharsets.UTF_8));
             System.out.println("© 2026 MediAsync. The MediAsync Program");
             System.out.println("MediAsync is licensed under GNU GPL v3.");
-            System.out.println("Using adb which is licensed under Apache 2.0 as external program.");
+            System.out.println("Using adb which is licensed under Apache 2.0 as external program, using Adwaita Icon Theme which is license under CC-BY-SA 3.0.");
             try
             {
                 String pathStr = Main.class.getProtectionDomain()
@@ -175,11 +181,7 @@ public class Main
         log.info("MediAsync %s starting", VERSION);
 
         Options opt = Options.parse(args);
-        if (opt.version() || opt.about() || opt.help())
-        {
-            log.debug("Exiting after version/about/help flag");
-            return;
-        }
+        if (opt.version() || opt.about() || opt.help()) return;
 
         if (opt.gui())
         {

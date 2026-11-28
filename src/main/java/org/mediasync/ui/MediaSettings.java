@@ -51,12 +51,14 @@ public final class MediaSettings
                 options.verbose(),
                 options.deleteAfterSync(),
                 options.ttlDays(),
-                options.);
+                options.adbTcpEnabled(),
+                options.adbTcpHost(),
+                options.adbTcpPort());
     }
 
     public static MediaSettings defaults()
     {
-        return new MediaSettings("", "/sdcard/DCIM", null, false, false, false, 7);
+        return new MediaSettings("", "/sdcard/DCIM", null, false, false, false, 7, false, "", 5555);
     }
 
     public Main.Options toOptions()
@@ -69,6 +71,9 @@ public final class MediaSettings
                 verbose,
                 deleteAfterSync,
                 ttlDays,
+                adbTcpEnabled,
+                adbTcpHost,
+                adbTcpPort,
                 false, false, false, false);
     }
 
@@ -112,6 +117,15 @@ public final class MediaSettings
     {
         return customLocation == null ? "Auto by type" : customLocation.toString();
     }
+
+    public boolean adbTcpEnabled() { return adbTcpEnabled; }
+    public void adbTcpEnabled(boolean value) {adbTcpEnabled = value; LOG.debug("adbTcpEnabled=%s", value);}
+
+    public String adbTcpHost() { return adbTcpHost; }
+    public void adbTcpHost(String s) { adbTcpHost = s == null ? "" : ""; LOG.debug("adbTcpHost=%s", s); }
+
+    public int adbTcpPort() { return adbTcpPort; }
+    public void adbTcpPort(int value) { adbTcpPort = value; LOG.debug("adbTcpPort=%d", value); }
 
     public void reset()
     {

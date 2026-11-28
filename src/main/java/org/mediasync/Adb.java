@@ -52,59 +52,49 @@ public class Adb
                 .findFirst();
     }
 
-    /*public record TcpConfig(boolean enabled, String host, int port)
-{
-    public String endpoint()
+    public record TcpConfig(boolean enabled, String host, int port)
     {
-        if (host == null || host.isBlank()) return "";
-        int effectivePort = (port > 0 && port <= 65535) ? port : 5555;
-        return host.strip() + ":" + effectivePort;
-    }
-}
-
-public boolean applyTcpConfig(TcpConfig cfg)
-{
-    if (cfg == null) return false;
-    String endpoint = cfg.endpoint();
-    if (endpoint.isEmpty())
-    {
-        return !cfg.enabled();
+        public String endpoint()
+        {
+            if (host == null || host.isBlank()) return "";
+            int effectivePort = (port > 0 && port <= 65535) ? port : 5555;
+            return host.strip() + ":" + effectivePort;
+        }
     }
 
-    if (!cfg.enabled())
+    public boolean applyTcpConfig(TcpConfig cfg)
     {
-        Runner.RunResult rr = adbRunner.adb("disconnect", endpoint);
-        LOG.info("ADB TCP disconnected %s (exit=%d)", endpoint, rr.exitc());
-        return rr.exitc() == 0;
+        if (cfg == null) return false;
+        String endpoint = cfg.endpoint();
+        if (endpoint.isEmpty()) return !cfg.enabled();
+
+        if (!cfg.enabled())
+        {
+            Runner.RunResult rr = adbRunner.adb("disconnect", endpoint);
+            LOG.info("ADB TCP disconnected %s (exit=%d)", endpoint, rr.exitc());
+            return rr.exitc() == 0;
+        }
+
+        Runner.RunResult rr = adbRunner.adb(10, "connect", endpoint);
+        String out = rr.output() == null ? "" : rr.output().strip();
+        boolean ok = rr.exitc() == 0
+                && (out.contains("connected to " + endpoint)
+                || out.contains("already connected to " + endpoint));
+        if (ok) LOG.info("ADB TCP connected to %s", endpoint);
+        else LOG.warning("ADB TCP connect failed for %s (exit=%d): %s",
+                endpoint, rr.exitc(), out);
+        return ok;
     }
 
-    Runner.RunResult rr = adbRunner.adb(10, "connect", endpoint);
-    String out = rr.output() == null ? "" : rr.output().strip();
-    boolean ok = rr.exitc() == 0
-            && (out.contains("connected to " + endpoint) || out.contains("already connected to " + endpoint));
-    if (ok)
+    public Runner.RunResult runOnTarget(String serialOrEndpoint, String... args)
     {
-        LOG.info("ADB TCP connected to %s", endpoint);
+        if (serialOrEndpoint == null || serialOrEndpoint.isBlank()) return adbRunner.adb(args);
+        String[] fullArgs = new String[args.length + 2];
+        fullArgs[0] = "-s";
+        fullArgs[1] = serialOrEndpoint.strip();
+        System.arraycopy(args, 0, fullArgs, 2, args.length);
+        return adbRunner.adb(fullArgs);
     }
-    else
-    {
-        LOG.warning("ADB TCP connect failed for %s (exit=%d): %s", endpoint, rr.exitc(), out);
-    }
-    return ok;
-}
-
-public Runner.RunResult runOnTarget(String serialOrEndpoint, String... args)
-{
-    if (serialOrEndpoint == null || serialOrEndpoint.isBlank())
-    {
-        return adbRunner.adb(args);
-    }
-    String[] fullArgs = new String[args.length + 2];
-    fullArgs[0] = "-s";
-    fullArgs[1] = serialOrEndpoint.strip();
-    System.arraycopy(args, 0, fullArgs, 2, args.length);
-    return adbRunner.adb(fullArgs);
-}*/
 
     public Map<String,String> getAndParseProps()
     {

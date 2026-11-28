@@ -2,6 +2,7 @@ package org.mediasync.ui;
 
 import org.mediasync.Main;
 
+import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import java.awt.Color;
@@ -9,6 +10,8 @@ import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
 
 /** Entry point for the graphical interface. */
 public final class IPodLauncher
@@ -64,18 +67,36 @@ public final class IPodLauncher
         }
         launch(options);
     }
-
+    private static boolean logoLoaded = false;
     private static BufferedImage createIcon()
     {
         BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         try
         {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setColor(new Color(0x2d5b9e));
-            g.fillRoundRect(4, 4, 56, 56, 14, 14);
-            g.setColor(Color.WHITE);
-            g.fillPolygon(new int[]{25, 25, 44}, new int[]{18, 46, 32}, 3);
+            if (!logoLoaded)
+            {
+                logoLoaded = true;
+                try (InputStream in = ScreenPainter.class.getResourceAsStream("/images/MediAsync.png"))
+                {
+                    if (in != null) image = ImageIO.read(in);
+                    if (in == null) LOG.warning("Logo resource /images/MediAsync.png not found");
+                }
+                catch (IOException e) { LOG.warning("Could not load logo image", e); }
+            }
+
+            if (image != null)
+            {
+                int maxWidth = 32;
+                float ratio = image.getHeight() / (float) image.getWidth();
+                int drawWidth = maxWidth;
+                int drawHeight = Math.round(drawWidth * ratio);
+
+                int logoX = (IPodTheme.SCREEN_WIDTH - drawWidth) / 2;
+                int logoY = 78 - drawHeight / 2;
+
+                g.drawImage(image, logoX, logoY, drawWidth, drawHeight, null);
+            }
         }
         finally
         {
